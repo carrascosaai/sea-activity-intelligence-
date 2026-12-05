@@ -94,3 +94,10 @@ export function formatShortDayLabel(dateISO: string): string {
   const label = new Intl.DateTimeFormat("es-ES", { timeZone: MADRID_TZ, weekday: "short", day: "numeric" }).format(date);
   return label.replace(".", "");
 }
+
+/** "6 de diciembre" a partir de una fecha YYYY-MM-DD. */
+export function formatDayLabel(dateISO: string): string {
+  return new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long", timeZone: "UTC" }).format(
+    new Date(`${dateISO}T00:00:00Z`)
+  );
+}

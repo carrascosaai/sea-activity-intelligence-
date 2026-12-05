@@ -6,21 +6,32 @@ import { getActivity } from "@/lib/activities";
 import { getDailySnapshots } from "@/lib/forecast";
 import { scoreCondition } from "@/lib/scoring/engine";
 import { findClosestHourIndex, computeBestWindow, buildHourlyScores } from "@/lib/scoring/dayScores";
-import { currentHourMadrid, formatHourLabel, todayISO } from "@/lib/time";
+import { currentHourMadrid, formatDayLabel, formatHourLabel, todayISO } from "@/lib/time";
 import { BAND_META } from "@/lib/bandLabels";
 import { BandPill } from "@/components/ui/ScoreBadge";
 import { BandDot } from "@/components/ui/BandDot";
 import { ActivityBadge } from "@/components/ui/ActivityBadge";
 import { SafetyNotice } from "@/components/SafetyNotice";
-import { EmptyState } from "@/components/ui/EmptyState";
 import type { ActivityId, SkillLevel } from "@/lib/types";
 
-// Dinámica a propósito: son ~1.500 combinaciones posibles (8 actividades ×
-// ~190 municipios), y el contenido depende del tiempo en directo — pre-
-// generarlas todas en el build sería lento, frágil (llamadas a APIs
-// externas en build) y quedarían obsoletas al momento. Se sirven bajo
-// demanda, ya se benefician de la misma caché que el resto de la app.
+// ISR: cada página se genera la primera vez que alguien la pide y se sirve ya
+// hecha durante 6 horas. Antes se calculaban TODAS las playas del municipio
+// (hasta 89) en cada visita; los robots recorrieron las ~320 URLs del sitemap
+// sin parar, se agotó la CPU gratuita de Vercel y pausaron la cuenta entera.
+// No bajar estos límites sin medir el consumo. Los datos al momento están en
+// /resultado, que es a donde enlaza cada playa.
+//
+// Ojo: `revalidate` tiene que ser un número literal (no una expresión), y los
+// fetch de esta página usan el mismo valor (REVALIDATE_SECONDS).
+export const revalidate = 21600;
+const REVALIDATE_SECONDS = 21600;
+const MAX_BEACHES_ANALYZED = 6;
 export const dynamicParams = true;
+
+/** Vacío a propósito: no se genera nada en el build, solo bajo demanda. */
+export function generateStaticParams() {
+  return [];
+}
 
 const LEVELS_TO_SHOW: SkillLevel[] = ["principiante", "intermedio", "avanzado"];
 
@@ -40,7 +51,7 @@ export async function generateMetadata({
 
   const activity = getActivity(actividad as ActivityId);
   const title = `${activity.name} en ${municipality.name} hoy — condiciones y mejor hora`;
-  const description = `¿Se puede hacer ${activity.name.toLowerCase()} en ${municipality.name} ahora mismo? Viento, oleaje y la mejor hora de hoy, con datos reales, en las ${municipality.beaches.length} playas de la zona.`;
+  const description = `¿Se puede hacer ${activity.name.toLowerCase()} hoy en ${municipality.name}? Viento, oleaje y la mejor hora de hoy, con datos reales, en las playas de la zona.`;
   return { title, description, openGraph: { title, description } };
 }
 
@@ -58,12 +69,19 @@ export default async function ActividadCiudadPage({
   const activity = getActivity(activityId);
   const dateISO = todayISO();
   const hour = currentHourMadrid();
+  const calculatedAt = `${formatDayLabel(dateISO)} a las ${String(hour).padStart(2, "0")}:00`;
+
+  // Las destacadas primero; el resto solo se enlaza (sin calcular nada).
+  const sortedBeaches = [...municipality.beaches].sort((a, b) => Number(!!b.popular) - Number(!!a.popular));
+  const analyzed = sortedBeaches.slice(0, MAX_BEACHES_ANALYZED);
+  const notAnalyzed = sortedBeaches.slice(MAX_BEACHES_ANALYZED);
+  const resultHref = (slug: string) => `/resultado?activity=${activityId}&location=${slug}&level=intermedio&when=now`;
 
   const beachResults = (
     await Promise.all(
-      municipality.beaches.map(async (beach) => {
+      analyzed.map(async (beach) => {
         try {
-          const snapshots = await getDailySnapshots(beach, dateISO);
+          const snapshots = await getDailySnapshots(beach, dateISO, { revalidateSeconds: REVALIDATE_SECONDS });
           if (snapshots.length === 0) return null;
           const idx = findClosestHourIndex(
             snapshots.map((s) => ({ time: s.time, score: 0, band: "peligrosa" as const, snapshot: s })),
@@ -82,16 +100,10 @@ export default async function ActividadCiudadPage({
     )
   ).filter((r): r is NonNullable<typeof r> => r !== null);
 
+  // Lanzar (en vez de pintar "sin datos") hace que ISR siga sirviendo la última
+  // versión buena y no guarde 6 horas una página vacía. Ver error.tsx.
   if (beachResults.length === 0) {
-    return (
-      <EmptyState
-        icon="📡"
-        title={`No se han podido obtener datos para ${activity.name.toLowerCase()} en ${municipality.name} ahora mismo.`}
-        description="Inténtalo de nuevo en unos minutos."
-        actionHref="/"
-        actionLabel="Volver al inicio"
-      />
-    );
+    throw new Error(`Sin datos de previsión para ${activityId}/${municipality.slug}`);
   }
 
   beachResults.sort((a, b) => b.scoresByLevel.intermedio.score - a.scoresByLevel.intermedio.score);
@@ -108,9 +120,12 @@ export default async function ActividadCiudadPage({
           <ActivityBadge emoji={activity.emoji} category={activity.category} size="md" />
           {activity.name} en {municipality.name}
         </h1>
-        <p className="text-sm text-muted mt-1">
-          Ahora mismo, en {municipality.beaches.length} playa{municipality.beaches.length === 1 ? "" : "s"} de la zona
-        </p>
+        <p className="text-sm text-muted mt-1">Previsión del {calculatedAt}</p>
+        {notAnalyzed.length > 0 && (
+          <p className="text-xs text-muted mt-0.5">
+            Comparadas {analyzed.length} de las {municipality.beaches.length} playas de la zona
+          </p>
+        )}
       </div>
 
       <div className={`rounded-xl border ${headlineMeta.ringClass} ${headlineMeta.bgClass} p-6 flex flex-col items-center text-center gap-2`}>
@@ -123,10 +138,12 @@ export default async function ActividadCiudadPage({
           </p>
         )}
         <Link
-          href={`/resultado?activity=${activityId}&location=${headline.beach.slug}&level=intermedio&when=now`}
+          href={resultHref(headline.beach.slug)}
+          prefetch={false}
+          rel="nofollow"
           className="mt-2 text-sm text-accent hover:underline font-medium"
         >
-          Ver recomendación completa →
+          Ver los datos de ahora mismo →
         </Link>
       </div>
 
@@ -149,7 +166,7 @@ export default async function ActividadCiudadPage({
       {beachResults.length > 1 && (
         <div className="mt-6">
           <h2 className="text-sm font-semibold text-muted mb-2 uppercase tracking-wide">
-            Todas las playas de {municipality.name}
+            {notAnalyzed.length > 0 ? "Playas comparadas" : `Todas las playas de ${municipality.name}`}
           </h2>
           <div className="flex flex-col gap-2">
             {beachResults.map(({ beach, scoresByLevel }) => {
@@ -158,7 +175,9 @@ export default async function ActividadCiudadPage({
               return (
                 <Link
                   key={beach.slug}
-                  href={`/resultado?activity=${activityId}&location=${beach.slug}&level=intermedio&when=now`}
+                  href={resultHref(beach.slug)}
+                  prefetch={false}
+                  rel="nofollow"
                   className="flex items-center justify-between rounded-xl border border-border bg-surface px-4 py-3 hover:border-accent/50 transition-colors"
                 >
                   <span className="font-medium">{beach.name}</span>
@@ -172,6 +191,27 @@ export default async function ActividadCiudadPage({
         </div>
       )}
 
+      {notAnalyzed.length > 0 && (
+        <details className="mt-6">
+          <summary className="cursor-pointer text-sm font-semibold text-muted uppercase tracking-wide">
+            Más playas en {municipality.name} ({notAnalyzed.length})
+          </summary>
+          <div className="flex flex-wrap gap-2 mt-3">
+            {notAnalyzed.map((beach) => (
+              <Link
+                key={beach.slug}
+                href={resultHref(beach.slug)}
+                prefetch={false}
+                rel="nofollow"
+                className="text-xs rounded-full border border-border px-3 py-1.5 text-muted hover:text-foreground hover:border-accent/50 transition-colors"
+              >
+                {beach.name}
+              </Link>
+            ))}
+          </div>
+        </details>
+      )}
+
       <div className="mt-6">
         <h2 className="text-sm font-semibold text-muted mb-2 uppercase tracking-wide">Otros deportes en {municipality.name}</h2>
         <div className="flex flex-wrap gap-2">
@@ -179,6 +219,7 @@ export default async function ActividadCiudadPage({
             <Link
               key={a}
               href={`/${a}/${municipality.slug}`}
+              prefetch={false}
               className="text-xs rounded-full border border-border pl-1.5 pr-3 py-1.5 text-muted hover:text-foreground hover:border-accent/50 transition-colors inline-flex items-center gap-1.5"
             >
               <ActivityBadge emoji={getActivity(a as ActivityId).emoji} category={getActivity(a as ActivityId).category} size="sm" />

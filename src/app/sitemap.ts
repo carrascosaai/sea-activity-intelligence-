@@ -17,7 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const activityCityRoutes: MetadataRoute.Sitemap = TOP_MUNICIPALITIES_FOR_SITEMAP.flatMap((m) =>
     SEO_ACTIVITIES.map((activity) => ({
       url: `${siteUrl}/${activity}/${m.slug}`,
-      changeFrequency: "hourly" as const,
+      changeFrequency: "daily" as const,
       priority: 0.6,
     }))
   );

@@ -7,11 +7,11 @@ import type { MarineHourPoint, TideInfo, VisibilityInfo, WeatherHourPoint } from
  * (StormGlass, AEMET, Puertos del Estado...) sin tocar el motor de scoring ni la UI.
  */
 export interface WeatherProvider {
-  getHourly(lat: number, lon: number, dateISO: string): Promise<WeatherHourPoint[]>;
+  getHourly(lat: number, lon: number, dateISO: string, revalidateSeconds?: number): Promise<WeatherHourPoint[]>;
 }
 
 export interface MarineProvider {
-  getHourly(lat: number, lon: number, dateISO: string): Promise<MarineHourPoint[]>;
+  getHourly(lat: number, lon: number, dateISO: string, revalidateSeconds?: number): Promise<MarineHourPoint[]>;
 }
 
 export interface TideProvider {

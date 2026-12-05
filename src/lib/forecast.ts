@@ -11,10 +11,14 @@ const tideProvider = new HarmonicTideProvider();
 
 const THUNDERSTORM_CODES = new Set([95, 96, 99]);
 
-async function fetchLiveSnapshots(location: Location, dateISO: string): Promise<ConditionSnapshot[]> {
+async function fetchLiveSnapshots(
+  location: Location,
+  dateISO: string,
+  revalidateSeconds?: number
+): Promise<ConditionSnapshot[]> {
   const [weatherHours, marineHours] = await Promise.all([
-    weatherProvider.getHourly(location.lat, location.lon, dateISO),
-    marineProvider.getHourly(location.lat, location.lon, dateISO),
+    weatherProvider.getHourly(location.lat, location.lon, dateISO, revalidateSeconds),
+    marineProvider.getHourly(location.lat, location.lon, dateISO, revalidateSeconds),
   ]);
 
   const marineByTime = new Map(marineHours.map((h) => [h.time, h]));
@@ -66,14 +70,24 @@ async function fetchLiveSnapshots(location: Location, dateISO: string): Promise<
  * Supabase no está configurado), pide los datos en vivo como siempre y deja
  * la respuesta en caché para la próxima vez, sin retrasar la respuesta
  * actual (`after`, se ejecuta cuando la petición ya ha respondido).
+ *
+ * `revalidateSeconds` es para las páginas que se guardan ya generadas durante
+ * horas (ISR, ver app/[actividad]/[ciudad]): en Next, un fetch con una caducidad
+ * menor que la de la página obliga a regenerarla entera con esa frecuencia.
+ * Esos datos pueden ser antiguos, así que no se escriben en la caché de
+ * Supabase (se marcarían como recién pedidos sin serlo).
  */
-export async function getDailySnapshots(location: Location, dateISO: string): Promise<ConditionSnapshot[]> {
+export async function getDailySnapshots(
+  location: Location,
+  dateISO: string,
+  { revalidateSeconds }: { revalidateSeconds?: number } = {}
+): Promise<ConditionSnapshot[]> {
   const cached = await readForecastCache(location.slug, dateISO);
   if (cached) return cached;
 
-  const snapshots = await fetchLiveSnapshots(location, dateISO);
+  const snapshots = await fetchLiveSnapshots(location, dateISO, revalidateSeconds);
 
-  if (snapshots.length > 0) {
+  if (snapshots.length > 0 && revalidateSeconds === undefined) {
     after(() => writeForecastCache(location.slug, dateISO, snapshots));
   }
 

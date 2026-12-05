@@ -21,7 +21,7 @@ interface OpenMeteoWeatherResponse {
  * https://open-meteo.com/en/docs
  */
 export class OpenMeteoWeatherProvider implements WeatherProvider {
-  async getHourly(lat: number, lon: number, dateISO: string): Promise<WeatherHourPoint[]> {
+  async getHourly(lat: number, lon: number, dateISO: string, revalidateSeconds = 1800): Promise<WeatherHourPoint[]> {
     const params = new URLSearchParams({
       latitude: lat.toFixed(4),
       longitude: lon.toFixed(4),
@@ -33,7 +33,7 @@ export class OpenMeteoWeatherProvider implements WeatherProvider {
     });
 
     const res = await fetch(`${BASE_URL}?${params.toString()}`, {
-      next: { revalidate: 1800 },
+      next: { revalidate: revalidateSeconds },
     });
 
     if (!res.ok) {

@@ -31,7 +31,7 @@ interface OpenMeteoMarineResponse {
  * surf de verdad.
  */
 export class OpenMeteoMarineProvider implements MarineProvider {
-  async getHourly(lat: number, lon: number, dateISO: string): Promise<MarineHourPoint[]> {
+  async getHourly(lat: number, lon: number, dateISO: string, revalidateSeconds = 1800): Promise<MarineHourPoint[]> {
     const params = new URLSearchParams({
       latitude: lat.toFixed(4),
       longitude: lon.toFixed(4),
@@ -43,7 +43,7 @@ export class OpenMeteoMarineProvider implements MarineProvider {
     });
 
     const res = await fetch(`${BASE_URL}?${params.toString()}`, {
-      next: { revalidate: 1800 },
+      next: { revalidate: revalidateSeconds },
     });
 
     if (!res.ok) {
