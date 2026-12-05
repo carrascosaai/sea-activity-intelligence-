@@ -1,0 +1,53 @@
+name: Redesplegar tras la pausa
+
+# En diciembre de 2026 Vercel pausó la cuenta (plan gratuito) por gasto de CPU.
+# Mientras está pausada rechaza los despliegues ("Account is blocked"), así que
+# al reactivarla volvería a servir la versión VIEJA, la que gastaba de más.
+# Este workflow mira la web cada hora y, en cuanto responde con la versión
+# vieja, sube un commit vacío para que Vercel despliegue lo último de main.
+# La versión nueva se reconoce porque su robots.txt cierra /resultado.
+# Cuando ya está desplegada no hace nada; se puede borrar este archivo.
+# (Añadido con permiso expreso del dueño del repositorio.)
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: [".github/workflows/redeploy-after-unpause.yml"]
+
+permissions:
+  contents: write
+
+concurrency: redeploy-after-unpause
+
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Redesplegar si la web ha vuelto con la versión vieja
+        env:
+          SITE: https://sea-activity-intelligence-deploy.vercel.app
+        run: |
+          code=$(curl -s -m 30 -o robots.out -w "%{http_code}" "$SITE/robots.txt" || true)
+          if [ "$code" != "200" ]; then
+            echo "La web responde $code (pausada o caída): no se hace nada."
+            exit 0
+          fi
+          if grep -q "Disallow: /resultado" robots.out; then
+            echo "La versión nueva ya está desplegada."
+            exit 0
+          fi
+          if [ -n "$(git log --since='12 hours ago' --grep='^Redeploy after Vercel unpause' --format=%h)" ]; then
+            echo "Ya se pidió un despliegue hace menos de 12 h."
+            exit 0
+          fi
+          # Mismo autor que el resto del historial, que Vercel ya acepta.
+          git config user.name "$(git log -1 --author='Fernando Jimenez' --format=%an)"
+          git config user.email "$(git log -1 --author='Fernando Jimenez' --format=%ae)"
+          git commit --allow-empty -m "Redeploy after Vercel unpause"
+          git push
