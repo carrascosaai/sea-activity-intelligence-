@@ -1,8 +1,7 @@
+import { SITE_URL } from "@/lib/siteUrl";
 import type { MetadataRoute } from "next";
 
-const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : "http://localhost:3000";
+const siteUrl = SITE_URL;
 
 // Cada página de aquí abajo se calcula en el momento y gasta CPU del plan
 // gratuito de Vercel: los robots no deben recorrerlas (ver

@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/lib/siteUrl";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -67,9 +68,7 @@ export default async function WidgetPage({
     snapshots = [];
   }
 
-  const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : "http://localhost:3000";
+  const siteUrl = SITE_URL;
   const fullResultUrl = `${siteUrl}/resultado?activity=${activityId}&location=${location.slug}&level=${level}&when=now`;
 
   if (snapshots.length === 0) {

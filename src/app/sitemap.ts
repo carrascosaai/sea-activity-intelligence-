@@ -1,9 +1,8 @@
+import { SITE_URL } from "@/lib/siteUrl";
 import type { MetadataRoute } from "next";
 import { SEO_ACTIVITIES, TOP_MUNICIPALITIES_FOR_SITEMAP } from "@/lib/municipalities";
 
-const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
-  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : "http://localhost:3000";
+const siteUrl = SITE_URL;
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const staticRoutes: MetadataRoute.Sitemap = [

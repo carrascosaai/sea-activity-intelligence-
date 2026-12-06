@@ -418,6 +418,12 @@ refresco más frecuente hace falta plan Pro.
 
 ## Despliegue
 
+**Netlify (alternativa a Vercel):** el repo incluye `netlify.toml`; Netlify detecta Next.js
+por sí solo. Variables de entorno necesarias: las de `.env.local` (Supabase, `CRON_SECRET`,
+VAPID, `WINDY_WEBCAMS_API_KEY`). La URL pública sale de `lib/siteUrl.ts` (`SITE_URL` si se
+define, si no la `URL` de Netlify). El cron de `vercel.json` solo lo ejecuta Vercel; fuera
+de él, `/api/cron/refresh-cache` se llama con un workflow de GitHub Actions.
+
 Desplegado con `vercel deploy --temporary --yes` desde una copia del proyecto en una
 carpeta con nombre válido para Vercel (minúsculas, sin espacios) — la carpeta original
 del proyecto en Windows sí puede tener espacios/mayúsculas sin problema, solo hace falta
